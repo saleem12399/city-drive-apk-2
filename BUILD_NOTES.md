@@ -107,3 +107,42 @@ Game files are bundled locally in `www/` — no URL, no internet needed.
 - Publish to the Play Store (no account/review — direct .apk install).
 - Push `.github/workflows/android.yml` via the GitHub API — the classic PAT
   lacks `workflow` scope (404, proven twice). Add it via the GitHub web UI.
+
+## REBUILD — V30 audit fixes (2026-12-02 ~17:20 PKT)
+- SOURCE: the V30 export `~/workspace/your_files/city-drive-mission-x-2/city-drive-mission-x-2.html`
+  (4,629,864 bytes, sha256 `0006def6d7dd4d09dcfada2857121eea9a944b6c85331b070e907e07f4dc7232`),
+  decoded from its base64 data URIs (same method as the V29 rebuild).
+- V30 fixes (verified in the decoded game.js before staging):
+  - F2 white-out defence: texture waiters resolve on failure too
+    (flushTexWaiters with null) + stepWeather tints map-less materials
+    from the baked texMat fallback colour (asphalt 0x2e3238, etc.),
+    never pure white ROAD_BASE.
+  - F3 slow-motion driving fixed: animate() simulates the frame's real
+    elapsed time (cap 0.25 s) in <=0.05 s substeps — wall-clock rate at
+    any FPS (builder-verified: old 13 KM/H vs fixed 62 KM/H after 8 s
+    GAS at ~1 FPS).
+  - F4 landscape HUD separated (speedo top-left under cash, minimap
+    84px top-right, HORN/HANDBRAKE row above left arrows, wheel pinned
+    bottom-right, never centre) — 0 overlaps at 844x390, verified in
+    the browser by the artifact builder.
+  - F5 headrest hidden in cockpit view only.
+  - Missions, cars, motorcycles, traffic, pedestrians, controls,
+    steering ON/OFF option untouched.
+- PACKAGED (verified by sha256 before push):
+  - `www/index.html` — 43,956-byte V30 shell (reversed from the V30
+    export; diff vs the V29 shell is ONLY the F4 landscape @media
+    block, 21 added lines), sha256
+    `186bfae8d6ab86a050f6097bd6f8c16c7f89dba13a2dd8ceede94d946888dcfb`.
+    Contains the F4 landscape rules + steerSeg/arrowsCtl ids.
+  - `www/assets/game.js` — decoded V30 game.js, 189,813 bytes, sha256
+    `bfcf3eafb453c35a6648ac2ffd84ab4487ce4169610a4d4c0a34bcf317ab4e69`
+    (node --check OK, zero `http` strings).
+  - `www/assets/three.min.js` — 670,016 bytes, sha256
+    `2e0c9f1afb5afaf99c41cd272a6cf9f4e81e930cef6d771dc6bd448bd69073ea`
+    (unchanged from V29).
+  - `www/assets/*.jpg` — all 11 JPGs, hashes verified identical to the
+    previously packaged copies (which match the v27 APK's).
+  - `www/manifest.json` — built_at updated to the V30 build time.
+- The old V29-fixed APK is kept as `app-debug-v29-fixed.apk` in the
+  download dir (sha256 `332aa8b2...`); the broken first APK as
+  `app-debug-v29-broken.apk` (sha256 `38c8a3ea...`).

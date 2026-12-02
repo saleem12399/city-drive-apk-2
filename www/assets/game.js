@@ -34,6 +34,28 @@
    REMAINING LIMITATIONS: texture resolution stays 512px (source
    photos); exact landscape-phone raster and sustained FPS can only
    be proven on the real device.
+
+   V30 AUDIT FIXES (game.js only; landscape HUD, missions, cars,
+   motorcycles, traffic, pedestrians, controls untouched):
+   F2a. Texture waiters now resolve on FAILURE too (flushTexWaiters
+        with null; late registrations after a failure resolve at
+        once), so no material can stay stuck waiting — its baked
+        fallback colour simply stays.
+   F2b. stepWeather() no longer tints map-less materials from pure
+        white ROAD_BASE: it uses each material's baked texMat
+        fallback colour (asphalt/sidewalk/grass/sand) until the photo
+        map is actually present. A texture-less world is dark and
+        coloured, never white.
+   F3.  Slow-motion driving fixed: animate() simulates the frame's
+        real elapsed time (cap 0.25 s) in <=0.05 s substeps, so speed
+        builds at wall-clock rate at any FPS while physics keeps its
+        tuned step size. boot()'s Low-graphics auto-degrade for
+        small/low-memory phones reviewed and kept — it was never the
+        cause; the dt clamp was.
+   F5.  Cockpit headrest bar: the driver headrest sat ~6 cm dead
+        ahead of the cockpit eye and filled the windshield centre.
+        It is now hidden in cockpit view only (shellParts), like the
+        roof/headliner; chase views keep it.
    ============================================================ */
 const $=id=>document.getElementById(id);
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
@@ -192,7 +214,15 @@ const TEX={};
 const TEX_STATE={};                 // key -> "loading" | "ready" | "failed"
 const TEX_WAITERS={};               // key -> [fn(texture)] late-material patchers
 let texPending=0, texSettled=0, texTotal=0, cityBuilt=false;
-function onTexReady(key, fn){ if(TEX[key]){ fn(TEX[key]); } else { (TEX_WAITERS[key]=TEX_WAITERS[key]||[]).push(fn); } }
+/* V30 (F2a): waiters now resolve on FAILURE too. flushTexWaiters(key, tex)
+   runs every registered waiter exactly once — with the texture on success,
+   or with null on failure, so the waiter keeps its baked fallback colour
+   (already set at creation) instead of staying stuck waiting forever.
+   A waiter registered AFTER the failure resolves immediately with null. */
+function flushTexWaiters(key, t){ const w=TEX_WAITERS[key]; if(w){ delete TEX_WAITERS[key]; for(const fn of w){ try{ fn(t); }catch(e){ console.warn("[V29] Late texture patch failed:",key,e); } } } }
+function onTexReady(key, fn){ if(TEX[key]){ fn(TEX[key]); }
+  else if(TEX_STATE[key]==="failed"){ try{ fn(null); }catch(e){} }
+  else { (TEX_WAITERS[key]=TEX_WAITERS[key]||[]).push(fn); } }
 function loadTex(key,url){ texPending++; texTotal++; TEX_STATE[key]="loading";
   const img=new Image();
   const done=()=>{ texPending--; texSettled++;
@@ -202,9 +232,9 @@ function loadTex(key,url){ texPending++; texTotal++; TEX_STATE[key]="loading";
     t.wrapS=t.wrapT=THREE.RepeatWrapping;
     t.anisotropy=(typeof G!=="undefined"&&G.maxAniso)?G.maxAniso:Math.min(8, renderer&&renderer.capabilities?renderer.capabilities.getMaxAnisotropy():4);
     if(THREE.SRGBColorSpace) t.colorSpace=THREE.SRGBColorSpace; TEX[key]=t; TEX_STATE[key]="ready";
-    const w=TEX_WAITERS[key]; if(w){ delete TEX_WAITERS[key]; for(const fn of w){ try{ fn(t); }catch(e){ console.warn("[V29] Late texture patch failed:",key,e); } } }
-  }catch(e){ TEX_STATE[key]="failed"; console.warn("[V29] Texture decode failed:",url,e); } done(); };
-  img.onerror=()=>{ TEX_STATE[key]="failed"; console.warn("[V29] Texture failed to load:",url); done(); };
+    flushTexWaiters(key, t);
+  }catch(e){ TEX_STATE[key]="failed"; console.warn("[V29] Texture decode failed:",url,e); flushTexWaiters(key, null); } done(); };
+  img.onerror=()=>{ TEX_STATE[key]="failed"; console.warn("[V29] Texture failed to load:",url); flushTexWaiters(key, null); done(); };
   img.src=url; }
 function loadAllTextures(){
   loadTex("facadeA","assets/facade-a.jpg"); loadTex("facadeB","assets/facade-b.jpg");
@@ -216,9 +246,10 @@ function loadAllTextures(){
 }
 function texMat(key,fallback,rough,metal,rx,ry){
   const m=new THREE.MeshStandardMaterial({roughness:rough==null?0.9:rough, metalness:metal||0});
+  m.userData.fbColor=new THREE.Color(fallback); // V30 (F2b): baked fallback kept on the material — stepWeather tints from THIS, never pure white, while the photo map is missing
   const apply=t=>{ const c=t.clone(); c.needsUpdate=true; c.repeat.set(rx||1,ry||1); m.map=c; m.color.setHex(0xffffff); m.needsUpdate=true; };
   if(TEX[key]) apply(TEX[key]);
-  else { m.color.setHex(fallback); onTexReady(key, apply); }  // V29: patch the photo in when it arrives instead of staying a flat colour
+  else { m.color.setHex(fallback); onTexReady(key, t=>{ if(t) apply(t); }); }  // V29: patch the photo in when it arrives; V30: on failure (t=null) the fallback colour above simply stays
   return m;
 }
 /* real-world size (metres) one facade photo tile covers, per texture */
@@ -231,7 +262,7 @@ function facadeMats(key,fx,fy,tint){
   if(TEX[key]){ const t=TEX[key].clone(); t.needsUpdate=true; t.repeat.set(fx,fy);
     side=new THREE.MeshStandardMaterial({map:t, color:tint, roughness:0.92, metalness:0.03}); }
   else { side=mat(tint,0.9,0.03);
-    onTexReady(key, t=>{ const c=t.clone(); c.needsUpdate=true; c.repeat.set(fx,fy); side.map=c; side.needsUpdate=true; }); }  // V29 late patch (tint kept)
+    onTexReady(key, t=>{ if(!t) return; const c=t.clone(); c.needsUpdate=true; c.repeat.set(fx,fy); side.map=c; side.needsUpdate=true; }); }  // V29 late patch (tint kept); V30: failure leaves the tint fallback
   const roof=mat(0x3f444c,0.97);
   const arr=[side,side,roof,roof,side,side];
   facadeMatsCache[ck]=arr; return arr;
@@ -249,7 +280,7 @@ function buildCity(){
   if(TEX.sky){ G.skyMat=new THREE.MeshBasicMaterial({map:TEX.sky, side:THREE.BackSide, fog:false});
     const skyDome=new THREE.Mesh(new THREE.SphereGeometry(760,24,14), G.skyMat);
     scene.add(skyDome); }
-  else onTexReady("sky", ()=>{ if(!scene||G.skyMat) return;   // V29: sky photo arrived after the build — add the dome now
+  else onTexReady("sky", ()=>{ if(!scene||G.skyMat||!TEX.sky) return;   // V29: sky photo arrived after the build — add the dome now; V30: on failure keep the plain sky-blue background, never a white dome
     G.skyMat=new THREE.MeshBasicMaterial({map:TEX.sky, side:THREE.BackSide, fog:false});
     scene.add(new THREE.Mesh(new THREE.SphereGeometry(760,24,14), G.skyMat)); });
   // Near plane 0.05 — v25 K1 ROOT CAUSE, proven by probe bisection: the old
@@ -318,7 +349,7 @@ function buildCity(){
   // Sea (photo water, slowly scrolling in the main loop)
   const seaMat=new THREE.MeshStandardMaterial({color:0x2e7fc2, roughness:0.18, metalness:0.25});
   if(TEX.water){ const wt=TEX.water.clone(); wt.needsUpdate=true; wt.repeat.set(30,3); seaMat.map=wt; seaMat.color.setHex(0xffffff); G.waterTex=wt; }
-  else onTexReady("water", t=>{ if(!G.sea) return; const wt=t.clone(); wt.needsUpdate=true; wt.repeat.set(30,3);   // V29 late patch
+  else onTexReady("water", t=>{ if(!t||!G.sea) return; const wt=t.clone(); wt.needsUpdate=true; wt.repeat.set(30,3);   // V29 late patch; V30: failure keeps the flat sea-blue material
     G.sea.material.map=wt; G.sea.material.color.setHex(0xffffff); G.sea.material.needsUpdate=true; G.waterTex=wt; });
   const sea=new THREE.Mesh(new THREE.PlaneGeometry(680,60), seaMat);
   sea.rotation.x=-Math.PI/2; sea.position.set(0,-0.15,326); scene.add(sea); G.sea=sea;
@@ -1070,7 +1101,9 @@ function makeCarMesh(color, opts){
     ig.add(box(0.56,0.012,0.012,0x39424e,-0.45,0.93,0.420,0.5,0.4)); // glovebox seam
     ig.add(box(0.20,0.018,0.02,0x9aa7ba,-0.45,0.895,0.412,0.35,0.7)); // glovebox handle
     // front seats + headrests, interior door cards with pulls, dome light
-    for(const sx of [-0.42,0.42]){ ig.add(box(0.52,0.14,0.55,0x232830,sx,0.62,-0.62,0.95,0)); ig.add(box(0.52,0.62,0.13,0x232830,sx,0.95,-0.92,0.95,0)); ig.add(box(0.3,0.2,0.1,0x1b2027,sx,1.36,-0.95,0.95,0)); }
+    for(const sx of [-0.42,0.42]){ ig.add(box(0.52,0.14,0.55,0x232830,sx,0.62,-0.62,0.95,0)); ig.add(box(0.52,0.62,0.13,0x232830,sx,0.95,-0.92,0.95,0));
+      const hr=box(0.3,0.2,0.1,0x1b2027,sx,1.36,-0.95,0.95,0); ig.add(hr);
+      if(sx>0) grp.userData.shellParts.push(hr); } // V30 (F5): the DRIVER headrest (x 0.27..0.57, top y 1.46, front face z -0.90) sits ~6 cm dead ahead of the cockpit eye (0.26,1.48,-0.96) and filled the windshield centre as a solid bar. Hidden with the shell parts in cockpit view only; chase/close views keep it.
     for(const sx of [-1,1]){ ig.add(box(0.04,0.5,1.5,0x1e242d,sx*0.83,0.82,-0.1,0.9,0.02)); ig.add(box(0.02,0.04,0.34,0x39424e,sx*0.8,0.95,0.15,0.5,0.6)); }
     const dome=new THREE.Mesh(new THREE.BoxGeometry(0.22,0.02,0.12), new THREE.MeshBasicMaterial({color:0xfff3c4})); dome.position.set(0,1.28,-0.3); ig.add(dome);
     const liner=box(1.5,0.02,1.25,0x23272e,0,1.29,-0.47,0.5,0.2); ig.add(liner); // headliner (hidden in cockpit view)
@@ -1827,10 +1860,16 @@ function stepWeather(dt){
   WX.timer-=dt; if(WX.timer<=0) pickWeather();
   WX.rain=lerp(WX.rain, WX.rainTgt, clamp(dt*0.25,0,1));
   WX.snow=lerp(WX.snow, WX.snowTgt, clamp(dt*0.25,0,1));
-  if(G.roadMats) for(const m of G.roadMats){ m.color.copy(ROAD_BASE).lerp(ROAD_WET, WX.rain*0.8); m.roughness=lerp(0.96,0.38,WX.rain); }
-  if(G.sideMats) for(const m of G.sideMats){ m.color.copy(ROAD_BASE).lerp(ROAD_WET, WX.rain*0.45).lerp(SNOW_TINT, WX.cover*0.5); }
-  if(G.grassMat) G.grassMat.color.copy(ROAD_BASE).lerp(SNOW_TINT, WX.cover*0.65);
-  if(G.sandMat) G.sandMat.color.copy(ROAD_BASE).lerp(SNOW_TINT, WX.cover*0.6);
+  // V30 (F2b): ROAD_BASE (pure white) is only the correct tint when the photo
+  // map is actually on the material. With the map missing, tint from the
+  // baked texMat fallback colour instead (asphalt 0x2e3238, sidewalk
+  // 0x9aa0a6, grass 0x5d8a4c, sand 0xe6cf9a) — a texture-less world now shows
+  // dark/coloured surfaces, NEVER flat white.
+  const baseOf=m=>(m&&m.map)?ROAD_BASE:((m&&m.userData.fbColor)||ROAD_BASE);
+  if(G.roadMats) for(const m of G.roadMats){ m.color.copy(baseOf(m)).lerp(ROAD_WET, WX.rain*0.8); m.roughness=lerp(0.96,0.38,WX.rain); }
+  if(G.sideMats) for(const m of G.sideMats){ m.color.copy(baseOf(m)).lerp(ROAD_WET, WX.rain*0.45).lerp(SNOW_TINT, WX.cover*0.5); }
+  if(G.grassMat) G.grassMat.color.copy(baseOf(G.grassMat)).lerp(SNOW_TINT, WX.cover*0.65);
+  if(G.sandMat) G.sandMat.color.copy(baseOf(G.sandMat)).lerp(SNOW_TINT, WX.cover*0.6);
   if(G.snowGroundMat) G.snowGroundMat.opacity=WX.cover*0.8;
   if(G.roadSnowMat) G.roadSnowMat.opacity=WX.cover*0.85;
   if(scene&&scene.fog){ const base=G.fogFarBase||880;   // rain / snow pull visibility in
@@ -2379,7 +2418,7 @@ function animate(){
       }
     }
   }
-  const dt=Math.min(clock.getDelta(), 0.05);
+  const rawDt=Math.min(clock.getDelta(), 0.25); // V30 (F3): real wall-clock frame time; the 0.25 cap only guards tab-switch spikes
   const at=performance.now()*0.001;
   // ambient life in every mode: bobbing sea, scrolling water, breathing foam line
   if(G.sea) G.sea.position.y=-0.15+Math.sin(at*0.8)*0.03;
@@ -2387,8 +2426,19 @@ function animate(){
   if(G.foam){ G.foam.position.z=297+Math.sin(at*0.7)*0.5; G.foam.material.opacity=0.4+0.18*Math.sin(at*0.7); }
   if(G.mode==="play"&&!G.paused){
     syncWheelCtl(); // every frame, before anything else: the cockpit steering control can never be left hidden by an earlier state change
-    G.time+=dt;
-    stepPlayer(dt); stepPoles(dt); stepTraffic(dt); stepPolice(dt); stepMission(dt); stepCamera(dt); stepPeds(dt); stepDayNight(); stepWeather(dt);
+    // V30 (F3) SLOW-MOTION FIX: the old loop simulated ONE step of at most
+    // 0.05 s per rendered frame, so at 10 FPS the world advanced 0.05 s per
+    // 0.1 s of real time — acceleration, traffic, everything ran at half
+    // speed (measured: ~11 KM/H after seconds of GAS at very low FPS). Now
+    // the frame's REAL elapsed time is simulated in substeps of at most
+    // 0.05 s: every step function still sees exactly the dt the physics was
+    // tuned for (no tunnelling, no explosion), but the total simulated time
+    // matches the wall clock at any frame rate.
+    let left=rawDt;
+    while(left>0.0001){ const dt=Math.min(left,0.05); left-=dt;
+      G.time+=dt;
+      stepPlayer(dt); stepPoles(dt); stepTraffic(dt); stepPolice(dt); stepMission(dt); stepCamera(dt); stepPeds(dt); stepDayNight(); stepWeather(dt);
+    }
     $("speedVal").textContent=Math.round(Math.abs(player.speed)*3.6);
     const gb=$("gearBox"); if(gb) gb.textContent="GEAR "+(player.speed<-0.3?"R":(Math.abs(player.speed)>0.3?"D":((player.input&&player.input.hand)?"P":"N")))+" · ⛽ "+Math.round(player.fuel==null?82:player.fuel)+"%";
     if(G.time-lastMM>0.12){ lastMM=G.time; syncWheelCtl(); drawMinimap(); }

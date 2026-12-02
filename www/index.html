@@ -163,6 +163,27 @@ body.cockpit #wheelRot{width:94px; height:94px;}
 body.cockpit .sidebtns{bottom:110px;}
 body.cockpit #speedo{display:none;}
 @media (orientation:landscape){ #wheelCtl{width:100px; bottom:calc(112px + env(safe-area-inset-bottom));} #wheelRot{width:100px; height:100px;} }
+/* V30 (F4) LANDSCAPE HUD SEPARATION — short landscape screens (phones,
+   ~844x390) only; portrait keeps the layout above untouched. The old
+   landscape geometry stacked the speedo on the minimap, HORN on the cash
+   box, and left the steering wheel floating in the centre over the car.
+   Now, mirroring the first game's approved fix: speedo top-left under the
+   cash box, minimap smaller at top-right under the icon row, HORN +
+   HANDBRAKE as a row above the left arrows, and the steering wheel pinned
+   bottom-right above the pedals — never centre, never overlapping. */
+@media (orientation:landscape) and (max-height:520px){
+  #speedo{right:auto; left:10px; top:calc(74px + env(safe-area-inset-top)); bottom:auto; min-width:88px; padding:6px 10px 4px;}
+  #speedVal{font-size:26px;}
+  #minimapWrap{top:calc(64px + env(safe-area-inset-top)); width:84px; height:84px;}
+  #minimap{width:84px; height:84px;}
+  #mapHint{top:calc(152px + env(safe-area-inset-top)); width:84px;}
+  .sidebtns{flex-direction:row; bottom:calc(110px + env(safe-area-inset-bottom));}
+  body.cockpit .sidebtns{bottom:calc(110px + env(safe-area-inset-bottom));}
+  #wheelCtl{left:auto; right:12px; transform:none; bottom:calc(110px + env(safe-area-inset-bottom)); width:96px;}
+  #wheelRot{width:96px; height:96px;}
+  body.cockpit #wheelCtl{right:12px; bottom:calc(110px + env(safe-area-inset-bottom)); width:96px;}
+  body.cockpit #wheelRot{width:96px; height:96px;}
+}
 #kbdHint{position:absolute; bottom:6px; left:50%; transform:translateX(-50%); font-size:11px; color:rgba(255,255,255,.75); text-shadow:0 1px 4px #000; white-space:nowrap;}
 @media (pointer:fine){ #kbdHint{display:block;} }
 @media (pointer:coarse){ #kbdHint{display:none;} }

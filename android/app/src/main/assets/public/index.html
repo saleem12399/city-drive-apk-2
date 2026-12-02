@@ -1,0 +1,645 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <!-- V29: graphics stability & rendering repair on the V28 source — texture-loading race fixed (late textures patch built materials), anisotropy from the real device cap, context-restore texture refresh, shadow-acne fix, unified fog control. All missions, cars, motorcycles, traffic, pedestrians and UI preserved. Full inspection report in assets/game.js header. -->
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+<meta name="color-scheme" content="dark" />
+<link rel="icon" href="data:," />
+<link rel="preload" href="assets/three.min.js" as="script" />
+<link rel="preload" href="assets/game.js" as="script" />
+<title>CITY DRIVE: MISSION X</title>
+<style>
+:root{
+  --bs:1;
+  --navy:#0b1220; --navy2:#101a30; --panel:rgba(13,22,42,.92); --panel2:rgba(18,30,56,.96);
+  --cobalt:#315efb; --cobalt2:#5b83ff; --cyan:#38bdf8; --gold:#f5b942; --green:#34d399; --red:#f87171;
+  --ink:#eef2ff; --muted:#9fb0d0; --line:rgba(120,150,220,.28);
+}
+*{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+html,body{margin:0;padding:0;height:100%;overflow:hidden;background:var(--navy);color:var(--ink);
+  font-family:"Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif; touch-action:none; overscroll-behavior:none;}
+button{font-family:inherit; cursor:pointer; border:none; color:var(--ink); min-height:44px;}
+input[type=range]{accent-color:var(--cobalt); width:100%; height:32px;}
+.hidden{display:none !important;}
+
+/* ---------- SCREENS ---------- */
+.screen{position:fixed; inset:0; z-index:40; display:flex; flex-direction:column; align-items:center; justify-content:center;
+  padding:18px; overflow-y:auto; background:radial-gradient(1200px 600px at 70% -10%, rgba(29,50,102,.5) 0%, transparent 60%),
+  linear-gradient(160deg,rgba(10,17,34,.87) 0%, rgba(13,23,48,.83) 55%, rgba(8,16,32,.9) 100%);}
+.screen .wrap{width:100%; max-width:520px; margin:auto;}
+.logo{text-align:center; margin-bottom:6px;}
+.logo .top{font-size:13px; letter-spacing:6px; color:var(--cyan); font-weight:700;}
+.logo h1{margin:2px 0 0; font-size:clamp(30px,7vw,46px); font-weight:900; letter-spacing:1px; line-height:1.05;}
+.logo h1 span{color:var(--cobalt2);}
+.logo .sub{color:var(--muted); font-size:13px; margin-top:6px;}
+.chiprow{display:flex; gap:8px; justify-content:center; flex-wrap:wrap; margin:14px 0 18px;}
+.chip{background:var(--panel); border:1px solid var(--line); border-radius:999px; padding:7px 14px; font-size:13px; font-weight:600;}
+.chip b{color:var(--gold);}
+.menu{display:flex; flex-direction:column; gap:10px;}
+.mbtn{display:flex; align-items:center; gap:12px; width:100%; padding:14px 18px; border-radius:14px; text-align:left;
+  background:linear-gradient(180deg,#18294e,#111d3a); border:1px solid var(--line); font-size:17px; font-weight:800; letter-spacing:.5px;
+  transition:transform .13s ease, box-shadow .13s ease, border-color .13s ease; box-shadow:0 2px 10px rgba(0,0,0,.25);}
+.mbtn:active{transform:scale(.975);}
+@media (hover:hover){ .mbtn:hover{transform:translateY(-1px); border-color:rgba(150,180,255,.55); box-shadow:0 6px 18px rgba(0,0,0,.35);} .mbtn.primary:hover{box-shadow:0 10px 28px rgba(49,94,251,.45);} }
+.mbtn.primary{background:linear-gradient(180deg,#3f6bff,#274fd6); border-color:#6f93ff; box-shadow:0 8px 24px rgba(49,94,251,.35);}
+.mbtn small{display:block; font-size:12px; font-weight:500; color:var(--muted); letter-spacing:0;}
+.mbtn.primary small{color:#cfe0ff;}
+.mbtn .ic{font-size:22px; width:30px; text-align:center;}
+.backbtn{align-self:flex-start; background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:8px 16px; font-weight:700; margin-bottom:12px;}
+/* Sub-screens (Garage / Missions): the top bar NEVER scrolls — the screen
+   itself stops scrolling and only the list under the bar scrolls, so the
+   big BACK button stays visible and tappable at all times. */
+.screen.sub{justify-content:flex-start; padding:0; overflow:hidden;}
+.screen.sub .wrap{margin:0 auto; flex:1 1 auto; min-height:0; overflow-y:auto; padding:16px 18px 28px; touch-action:pan-y;}
+.subbar{flex:0 0 auto; width:100%; display:flex; align-items:center; gap:12px;
+  padding:calc(10px + env(safe-area-inset-top)) 12px 10px; background:rgba(6,10,22,.96);
+  border-bottom:1px solid var(--line); box-shadow:0 6px 18px rgba(0,0,0,.35);}
+.subbar-title{font-size:17px; font-weight:900; letter-spacing:1.5px;}
+.backbtn2{min-height:50px; padding:12px 22px; border-radius:12px; font-size:16px; font-weight:900; letter-spacing:.5px;
+  color:#fff; background:linear-gradient(180deg,#3f6bff,#274fd6); border:1px solid #6f93ff;
+  box-shadow:0 6px 18px rgba(49,94,251,.4); cursor:pointer;}
+.backbtn2:active{transform:scale(.96);}
+h2.stitle{margin:0 0 4px; font-size:24px; font-weight:900;}
+p.ssub{margin:0 0 14px; color:var(--muted); font-size:13px;}
+.card{background:var(--panel); border:1px solid var(--line); border-radius:16px; padding:14px; margin-bottom:12px;}
+.card h3{margin:0 0 4px; font-size:16px;}
+.card p{margin:0; color:var(--muted); font-size:13px; line-height:1.45;}
+.rowflex{display:flex; align-items:center; justify-content:space-between; gap:10px;}
+.badge{font-size:11px; font-weight:800; padding:4px 10px; border-radius:999px; background:#1c2c52; color:var(--cyan); border:1px solid var(--line); white-space:nowrap;}
+.badge.done{background:#0f3d2e; color:var(--green);}
+.badge.lock{background:#3d1420; color:var(--red);}
+.reward{color:var(--gold); font-weight:800;}
+.startbtn{margin-top:10px; width:100%; padding:12px; border-radius:12px; background:linear-gradient(180deg,#3f6bff,#274fd6); font-weight:800; font-size:15px;}
+.startbtn:disabled{opacity:.45;}
+.statbar{height:8px; background:#0a1428; border-radius:99px; overflow:hidden; margin:3px 0 8px;}
+.statbar i{display:block; height:100%; background:linear-gradient(90deg,var(--cobalt),var(--cyan));}
+.statlbl{display:flex; justify-content:space-between; font-size:12px; color:var(--muted);}
+.buybtn{padding:10px 14px; border-radius:10px; font-weight:800; background:#1c2c52; border:1px solid var(--line);}
+.buybtn.own{background:#0f3d2e; color:var(--green);}
+.buybtn:disabled{opacity:.45;}
+.upg{display:flex; align-items:center; justify-content:space-between; gap:8px; padding:8px 0; border-top:1px dashed var(--line);}
+.upg:first-of-type{border-top:none;}
+.setrow{padding:10px 0; border-top:1px solid var(--line);}
+.setrow:first-of-type{border-top:none;}
+.setrow label{font-size:14px; font-weight:700; display:block; margin-bottom:2px;}
+.seg{display:flex; gap:6px;}
+.seg button{flex:1; padding:10px; border-radius:10px; background:#16244a; border:1px solid var(--line); font-weight:700;}
+.seg button.on{background:var(--cobalt); border-color:#6f93ff;}
+.dangerbtn{width:100%; padding:12px; border-radius:12px; background:#3d1420; border:1px solid #7f1d2d; color:#fecaca; font-weight:800;}
+
+/* ---------- GAME ---------- */
+#game{position:fixed; inset:0; z-index:1; background:#87b5d9;}
+#game canvas{display:block;}
+#hud{position:fixed; inset:0; z-index:10; pointer-events:none; font-weight:600;}
+.hudtop{position:absolute; top:calc(8px + env(safe-area-inset-top)); left:10px; right:10px; display:flex; justify-content:space-between; align-items:flex-start; gap:8px;}
+.hudbox{background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:8px 12px; pointer-events:auto;}
+#cashBox{font-size:16px; font-weight:900;}
+#cashBox b{color:var(--gold);}
+#lvlBox{font-size:11px; color:var(--muted); font-weight:700;}
+#missionBox{max-width:46vw; font-size:12px; line-height:1.35;}
+#missionBox .mt{font-weight:900; font-size:13px; color:#fff;}
+#missionBox .md{color:var(--cyan); font-weight:800;}
+#missionBox .tm{color:var(--gold); font-weight:900; font-size:15px;}
+#missionBox .tm.low{color:var(--red);}
+#missionBox .stag{background:var(--gold); color:#10182e; border-radius:6px; padding:1px 6px; font-size:10px; font-weight:900; vertical-align:2px; white-space:nowrap;}
+#navArrow{position:absolute; top:calc(124px + env(safe-area-inset-top)); left:50%; margin-left:-23px; width:46px; height:46px; border-radius:50%; background:rgba(8,14,28,.88); border:2px solid var(--gold); display:flex; align-items:center; justify-content:center; pointer-events:none; z-index:5;}
+#navArrowIn{display:block; color:var(--gold); font-size:23px; line-height:1;}
+.iconbtn{width:48px; height:48px; border-radius:12px; background:var(--panel); border:1px solid var(--line); font-size:20px; display:flex; align-items:center; justify-content:center; pointer-events:auto; transition:transform .12s ease, background .12s ease;}
+.iconbtn:active{background:#1d3266; transform:scale(.93);}
+#minimapWrap{position:absolute; top:calc(118px + env(safe-area-inset-top)); right:10px; width:118px; height:118px; border-radius:14px; overflow:hidden; border:1px solid var(--line); background:rgba(8,14,28,.85);}
+#minimap{width:118px; height:118px;}
+#minimapWrap{pointer-events:auto; cursor:pointer;}
+#minimapWrap:active{border-color:var(--gold);}
+#mapHint{position:absolute; top:calc(240px + env(safe-area-inset-top)); right:10px; width:118px; text-align:center; font-size:9px; font-weight:800; letter-spacing:.6px; color:#d7e5ff; text-shadow:0 1px 3px #000; pointer-events:none;}
+/* full city map overlay (opened by tapping the mini-map) */
+#bigMapMenu .panel{max-width:600px; padding:14px;}
+.mapbar{display:flex; align-items:center; gap:12px; margin-bottom:10px; text-align:left;}
+#bigMap{display:block; margin:0 auto; width:min(100%,41vh); height:auto; border-radius:14px; border:1px solid var(--line); background:#dce8d2;}
+#bigMapInfo{margin-top:10px; font-size:13px; font-weight:700; color:#e6eeff; line-height:1.5; text-align:left;}
+.maplegend{display:flex; flex-wrap:wrap; gap:5px 12px; justify-content:center; margin-top:9px; font-size:11.5px; font-weight:700; color:var(--muted);}
+#speedo{position:absolute; right:12px; bottom:calc(150px + env(safe-area-inset-bottom)); text-align:center; background:var(--panel); border:1px solid var(--line); border-radius:16px; padding:8px 14px 6px; min-width:104px;}
+#speedVal{font-size:34px; font-weight:900; line-height:1;}
+#speedo .unit{font-size:11px; color:var(--muted); letter-spacing:2px; font-weight:800;}
+#camMode{font-size:10px; color:var(--cyan); font-weight:800; margin-top:2px;}
+#gearBox{font-size:10px; color:var(--gold); font-weight:800; margin-top:3px; letter-spacing:.5px;}
+#banner{position:absolute; top:22%; left:50%; transform:translateX(-50%); text-align:center; pointer-events:none; width:92vw;}
+#banner .big{font-size:clamp(22px,6vw,38px); font-weight:900; text-shadow:0 3px 14px rgba(0,0,0,.65); letter-spacing:.5px;}
+#banner .small{font-size:14px; color:#e6eeff; text-shadow:0 2px 8px rgba(0,0,0,.7); margin-top:4px; font-weight:700;}
+#toast{position:fixed; left:50%; bottom:calc(210px + env(safe-area-inset-bottom)); transform:translateX(-50%); z-index:30;
+  background:var(--panel2); border:1px solid var(--line); border-radius:12px; padding:10px 16px; font-size:14px; font-weight:700; max-width:88vw; text-align:center;}
+#orient{position:fixed; inset:0; z-index:60; background:rgba(6,10,22,.94); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; text-align:center; padding:24px;}
+#orient .ph{font-size:52px; animation:rot 1.6s ease-in-out infinite alternate;}
+@keyframes rot{from{transform:rotate(0deg)}to{transform:rotate(90deg)}}
+@media (orientation:landscape){ #orient{display:none;} }
+@media (min-width:760px){ #orient{display:none;} }
+
+/* touch controls */
+.ctl{position:absolute; bottom:calc(14px + env(safe-area-inset-bottom)); display:flex; gap:10px; pointer-events:none;}
+.ctl.left{left:12px; align-items:flex-end;}
+.ctl.right{right:12px; align-items:flex-end;}
+.tbtn{pointer-events:auto; user-select:none; -webkit-user-select:none; touch-action:none; border-radius:50%;
+  background:rgba(13,22,42,.78); border:2px solid rgba(140,170,240,.45); color:#fff; font-weight:900;
+  display:flex; align-items:center; justify-content:center; flex-direction:column; line-height:1;}
+.tbtn.on{background:rgba(49,94,251,.85); border-color:#9db8ff;}
+.tbtn.big{width:min(calc(84px * var(--bs)),21vw); height:min(calc(84px * var(--bs)),21vw); font-size:30px;}
+.tbtn.med{width:min(calc(66px * var(--bs)),17vw); height:min(calc(66px * var(--bs)),17vw); font-size:24px;}
+.tbtn small{font-size:9px; letter-spacing:1px; margin-top:2px;}
+.tbtn.gas{background:rgba(10,60,35,.8); border-color:rgba(52,211,153,.6);}
+.tbtn.gas.on{background:rgba(16,140,80,.9);}
+.tbtn.brk{background:rgba(70,16,24,.8); border-color:rgba(248,113,113,.6);}
+.tbtn.brk.on{background:rgba(180,30,45,.9);}
+.sidebtns{position:absolute; left:12px; bottom:calc(190px + env(safe-area-inset-bottom)); display:flex; flex-direction:column; gap:10px;}
+#wheelCtl{position:absolute; left:50%; bottom:calc(136px + env(safe-area-inset-bottom)); transform:translateX(-50%); width:120px; text-align:center; pointer-events:none; z-index:25;}
+#wheelRot{width:120px; height:120px; border-radius:50%; background:rgba(6,10,20,.9); box-shadow:0 4px 16px rgba(0,0,0,.55), inset 0 0 0 2px rgba(160,185,230,.4); pointer-events:auto; touch-action:none; cursor:grab; filter:drop-shadow(0 4px 10px rgba(0,0,0,.45));}
+#wheelRot:active{cursor:grabbing;}
+#wheelCtl .wcap{font-size:9px; letter-spacing:2px; color:rgba(255,255,255,.8); font-weight:800; margin-top:1px; text-shadow:0 1px 3px #000;}
+/* COCKPIT layout (audit M1): the touch wheel moves to the lower-right, clear
+   of the 3D wheel hub + CD badge; HORN / HANDBRAKE drop down the left side,
+   clear of the cluster dials; the duplicate speed card hides — the cluster
+   itself shows speed / gear / fuel / map. Chase + close keep the old layout. */
+body.cockpit #wheelCtl{left:auto; right:14px; transform:none; bottom:124px; width:94px;}
+body.cockpit #wheelRot{width:94px; height:94px;}
+body.cockpit .sidebtns{bottom:110px;}
+body.cockpit #speedo{display:none;}
+@media (orientation:landscape){ #wheelCtl{width:100px; bottom:calc(112px + env(safe-area-inset-bottom));} #wheelRot{width:100px; height:100px;} }
+/* V30 (F4) LANDSCAPE HUD SEPARATION — short landscape screens (phones,
+   ~844x390) only; portrait keeps the layout above untouched. The old
+   landscape geometry stacked the speedo on the minimap, HORN on the cash
+   box, and left the steering wheel floating in the centre over the car.
+   Now, mirroring the first game's approved fix: speedo top-left under the
+   cash box, minimap smaller at top-right under the icon row, HORN +
+   HANDBRAKE as a row above the left arrows, and the steering wheel pinned
+   bottom-right above the pedals — never centre, never overlapping. */
+@media (orientation:landscape) and (max-height:520px){
+  #speedo{right:auto; left:10px; top:calc(74px + env(safe-area-inset-top)); bottom:auto; min-width:88px; padding:6px 10px 4px;}
+  #speedVal{font-size:26px;}
+  #minimapWrap{top:calc(64px + env(safe-area-inset-top)); width:84px; height:84px;}
+  #minimap{width:84px; height:84px;}
+  #mapHint{top:calc(152px + env(safe-area-inset-top)); width:84px;}
+  .sidebtns{flex-direction:row; bottom:calc(110px + env(safe-area-inset-bottom));}
+  body.cockpit .sidebtns{bottom:calc(110px + env(safe-area-inset-bottom));}
+  #wheelCtl{left:auto; right:12px; transform:none; bottom:calc(110px + env(safe-area-inset-bottom)); width:96px;}
+  #wheelRot{width:96px; height:96px;}
+  body.cockpit #wheelCtl{right:12px; bottom:calc(110px + env(safe-area-inset-bottom)); width:96px;}
+  body.cockpit #wheelRot{width:96px; height:96px;}
+}
+#kbdHint{position:absolute; bottom:6px; left:50%; transform:translateX(-50%); font-size:11px; color:rgba(255,255,255,.75); text-shadow:0 1px 4px #000; white-space:nowrap;}
+@media (pointer:fine){ #kbdHint{display:block;} }
+@media (pointer:coarse){ #kbdHint{display:none;} }
+
+/* pause + result overlays */
+.overlay{position:fixed; inset:0; z-index:50; background:rgba(5,9,20,.78); display:flex; align-items:center; justify-content:center; padding:18px;}
+.overlay .panel{width:100%; max-width:400px; background:var(--panel2); border:1px solid var(--line); border-radius:20px; padding:22px; text-align:center; max-height:92vh; overflow-y:auto;}
+.overlay h2{margin:0 0 6px; font-size:26px; font-weight:900;}
+.overlay p{color:var(--muted); font-size:14px; line-height:1.5;}
+.overlay .amt{font-size:30px; font-weight:900; color:var(--gold); margin:8px 0;}
+.overlay .menu{margin-top:14px; text-align:left;}
+#splash{position:fixed; inset:0; z-index:70; background:linear-gradient(160deg,#0a1122,#12234d 60%,#081020); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; text-align:center; padding:20px;}
+#splash .bar{width:min(300px,70vw); height:8px; background:#16244a; border-radius:99px; overflow:hidden;}
+#splash .bar i{display:block; height:100%; width:0%; background:linear-gradient(90deg,var(--cobalt),var(--cyan)); transition:width .25s;}
+.spin{width:44px;height:44px;border-radius:50%;border:4px solid #22386e;border-top-color:var(--cyan);animation:sp 0.9s linear infinite;}
+@keyframes sp{to{transform:rotate(360deg)}}
+/* Zero-JS safety net: if loading is still on screen after 14s, this help
+   block fades in by CSS alone — even if every script on the page failed,
+   the player gets an explanation and a working reload button (inline
+   onclick), never a silent blank screen. */
+#bootHelp{opacity:0; pointer-events:none; max-width:86vw; text-align:center; animation:bootHelpIn .5s ease 14s forwards;}
+@keyframes bootHelpIn{to{opacity:1; pointer-events:auto;}}
+#bootHelp p{color:var(--muted); font-size:13px; line-height:1.5; margin:0 0 10px;}
+#bootHelp button{padding:13px 24px; border-radius:12px; background:linear-gradient(180deg,#22c55e,#15803d); border:1px solid #4ade80; color:#fff; font-size:15px; font-weight:900; box-shadow:0 8px 24px rgba(34,197,94,.35);}
+.foot{margin-top:16px; text-align:center; color:var(--muted); font-size:11px; line-height:1.5;}
+.screen{animation:scrIn .28s ease both;}
+@keyframes scrIn{from{opacity:0}to{opacity:1}}
+.overlay .panel{animation:popIn .22s ease both;}
+@keyframes popIn{from{opacity:0; transform:scale(.96)}to{opacity:1; transform:scale(1)}}
+.mbtn{transition:transform .12s ease;}
+@media (prefers-reduced-motion: reduce){ .screen,.overlay .panel{animation:none;} }
+
+/* ---------- GARAGE MAIN MENU (Saleem's reference layout) ---------- */
+#menuMain{justify-content:flex-start; padding:0; overflow-y:auto;
+  background:linear-gradient(180deg,rgba(5,8,18,.90) 0%,rgba(5,8,18,.28) 24%,rgba(5,8,18,.16) 55%,rgba(4,7,16,.94) 100%);}
+#menuMain .g-top{width:100%; display:flex; align-items:center; gap:8px; padding:calc(10px + env(safe-area-inset-top)) 12px 10px;
+  background:linear-gradient(180deg,rgba(8,12,26,.94),rgba(8,12,26,.78)); border-bottom:1px solid var(--line);}
+.g-exit{background:linear-gradient(180deg,#e03434,#a31616); border:1px solid #ff7b7b; color:#fff; font-weight:900;
+  font-size:14px; letter-spacing:.5px; padding:9px 13px; border-radius:9px; min-height:40px; white-space:nowrap;}
+.g-exit:active{transform:scale(.96);}
+.g-title{flex:1; text-align:center; font-size:clamp(18px,5.2vw,28px); font-weight:900; font-style:italic; letter-spacing:1px;
+  text-shadow:0 2px 10px rgba(0,0,0,.65); white-space:nowrap;}
+.g-counters{display:flex; align-items:center; gap:5px;}
+.g-count{display:flex; align-items:center; gap:5px; background:rgba(10,16,32,.88); border:1px solid var(--line);
+  border-radius:8px; padding:7px 9px; font-size:14px; font-weight:800; white-space:nowrap;}
+.g-count b{color:var(--gold);}
+.g-plus{background:linear-gradient(180deg,#2fbf4f,#159638); color:#fff; font-weight:900; font-size:16px; line-height:1;
+  width:29px; height:29px; min-height:29px; border-radius:7px; border:1px solid #6ee7a0; padding:0;}
+.g-plus:active{transform:scale(.92);}
+.g-gear{background:linear-gradient(180deg,#f5b942,#d98a16); border:1px solid #ffe1a1; font-size:16px;
+  width:39px; height:39px; min-height:39px; border-radius:9px; padding:0;}
+.g-gear:active{transform:scale(.94);}
+.g-mid{flex:1; width:100%; display:flex; justify-content:space-between; align-items:center; padding:10px; min-height:150px;}
+.g-rail{display:flex; flex-direction:column; gap:14px;}
+.g-side{width:88px; min-height:88px; border-radius:14px; background:rgba(9,15,30,.85); border:1px solid var(--line);
+  display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; padding:8px 4px;
+  box-shadow:0 4px 16px rgba(0,0,0,.35);}
+.g-side .ic{font-size:27px; line-height:1;}
+.g-side span.lbl{font-size:10.5px; font-weight:900; letter-spacing:.4px; text-align:center; line-height:1.2;}
+.g-side em{font-style:normal; font-size:9.5px; color:var(--gold); font-weight:700; text-align:center; line-height:1.2;}
+.g-side:active{transform:scale(.95);}
+.g-carinfo{display:flex; gap:8px; justify-content:center; align-items:center; flex-wrap:wrap; padding:2px 10px;}
+.chipbtn{cursor:pointer; font-family:inherit; color:var(--ink);}
+.g-actions{display:flex; gap:8px; justify-content:center; padding:8px 10px 2px; flex-wrap:wrap; width:100%;}
+.g-act{flex:1 1 150px; max-width:230px; padding:10px 12px; font-size:14.5px;}
+.g-bottom{width:100%; display:flex; align-items:stretch; margin-top:6px;
+  background:linear-gradient(180deg,rgba(8,12,26,.88),rgba(6,9,20,.97)); border-top:1px solid var(--line);
+  padding:8px 10px calc(9px + env(safe-area-inset-bottom));}
+.g-tab{flex:1; background:transparent; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px;
+  font-size:19px; padding:6px 2px; border-right:1px solid rgba(120,150,220,.18); min-height:52px;}
+.g-tab span{font-size:10px; font-weight:900; letter-spacing:.5px;}
+.g-tab:active{transform:scale(.95);}
+.g-play{margin-left:10px; background:linear-gradient(180deg,#a6e22e,#57b80c); color:#0d2403;
+  font-size:clamp(20px,5.5vw,27px); font-weight:900; font-style:italic; letter-spacing:1px;
+  padding:10px 24px; border-radius:10px; border:1px solid #d9f99d; box-shadow:0 8px 24px rgba(120,220,40,.35); min-width:136px;}
+.g-play:active{transform:scale(.97);}
+#menuMain .foot{margin:0; width:100%; padding:6px 14px calc(8px + env(safe-area-inset-bottom)); background:rgba(6,9,20,.97);}
+@media (max-width:600px){
+  .g-side{width:74px; min-height:80px;} .g-side .ic{font-size:23px;}
+  .g-count{font-size:12px; padding:6px 7px;} .g-play{min-width:110px; padding:10px 15px;}
+  .g-act{flex:1 1 100px; font-size:13px; padding:9px 8px;}
+  .g-top{flex-wrap:wrap; row-gap:6px;}
+  .g-counters{order:3; width:100%; justify-content:center;}
+}
+/* spin wheel + rating */
+.wheelwrap{position:relative; width:228px; height:228px; margin:12px auto 4px;}
+#spinWheel{width:100%; height:100%; border-radius:50%; border:6px solid #f5b942; box-shadow:0 10px 30px rgba(0,0,0,.5);
+  background:conic-gradient(#e03434 0deg 60deg,#f5b942 60deg 120deg,#2fbf4f 120deg 180deg,#315efb 180deg 240deg,#a855f7 240deg 300deg,#38bdf8 300deg 360deg);}
+.wheelptr{position:absolute; top:-10px; left:50%; transform:translateX(-50%); font-size:22px; color:#f5b942; z-index:3; text-shadow:0 2px 6px #000;}
+#spinLabels{position:absolute; inset:0; z-index:1;}
+#spinLabels span{position:absolute; left:50%; top:50%; font-size:13px; font-weight:900; color:#fff; text-shadow:0 1px 4px rgba(0,0,0,.8); white-space:nowrap;}
+.wheelhub{position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); width:62px; height:62px; border-radius:50%;
+  background:#101a30; border:3px solid #f5b942; display:flex; align-items:center; justify-content:center;
+  font-weight:900; font-size:12px; color:var(--gold); z-index:2; letter-spacing:.5px;}
+.rateStars{display:flex; justify-content:center; gap:4px; margin:10px 0;}
+.rateStars button{background:none; font-size:36px; min-height:48px; padding:0 3px; line-height:1;}
+#mpBody p{color:var(--muted); font-size:14px; line-height:1.55; margin:6px 0;}
+#mpBody .amt{text-align:center;}
+</style>
+<script>
+/* Independent boot watchdog — deliberately NOT part of the game code.
+   The heavy scripts (assets/three.min.js + assets/game.js) load separately
+   so this page paints instantly; the loader at the end of <body> reports
+   progress by stamping window.__bootProgressAt. This watchdog polls: while
+   progress keeps happening it stays quiet (slow internet can legitimately
+   take a minute); only if NOTHING has progressed for 30s does it turn the
+   wait into a visible message + retry — the screen is never silently blank. */
+window.__bootProgressAt=Date.now();
+window.__gameWatchdog=setInterval(function(){
+  if(window.__gameBooted){ clearInterval(window.__gameWatchdog); return; }
+  if(Date.now()-window.__bootProgressAt<30000) return;
+  var lt=document.getElementById("loadTxt");
+  var rb=document.getElementById("btnBootRetry");
+  var sp=document.querySelector("#splash .spin");
+  if(lt && !lt.getAttribute("data-stalled")){ lt.setAttribute("data-stalled","1"); lt.textContent="Load ruk gaya lagta hai — internet bohat slow hai ya connection toot gaya. Neeche TAP TO RETRY dabayein — phir bhi na chale to is game ko Chrome browser mein kholein."; lt.style.color="#fca5a5"; lt.style.fontSize="14px"; lt.style.maxWidth="86vw"; }
+  if(sp) sp.style.display="none";
+  if(rb) rb.classList.remove("hidden");
+}, 4000);
+</script>
+</head>
+<body>
+
+<!-- SPLASH -->
+<div id="splash">
+  <div class="logo"><div class="top">CITY DRIVE</div><h1>MISSION <span>X</span></h1></div>
+  <div class="spin"></div>
+  <div class="bar"><i id="loadFill"></i></div>
+  <div id="loadTxt" style="color:var(--muted);font-size:13px;">Loading city…</div>
+  <button id="btnBootRetry" class="hidden" onclick="location.reload()" style="margin-top:6px;padding:14px 26px;border-radius:12px;background:linear-gradient(180deg,#22c55e,#15803d);border:1px solid #4ade80;color:#fff;font-size:16px;font-weight:900;box-shadow:0 8px 24px rgba(34,197,94,.35);">↻ TAP TO RETRY — دوبارہ کوشش کریں</button>
+  <div id="bootHelp">
+    <p>Load mein waqt lag raha hai — slow internet par game files (takreeban 1 MB) anay mein 1–2 minute lag sakte hain. Bar bar tap na karein, thora intezaar karein. Agar screen bilkul khaali rahe to neeche wala button dabayein.</p>
+    <button onclick="location.reload()">↻ TAP TO RETRY — دوبارہ کوشش کریں</button>
+  </div>
+</div>
+
+<!-- MAIN MENU -->
+<div id="menuMain" class="screen hidden">
+  <div class="g-top">
+    <button class="g-exit" id="btnExit">❮ EXIT</button>
+    <div class="g-title">MAIN MENU</div>
+    <div class="g-counters">
+      <span class="g-count">⭐ <b id="menuLevel">1</b></span><button class="g-plus" id="btnEarn1" aria-label="Earn cash">+</button>
+      <span class="g-count">🪙 <b id="menuCash">$2,500</b></span><button class="g-plus" id="btnEarn2" aria-label="Earn cash">+</button>
+      <button class="g-gear" id="btnGearSettings" aria-label="Settings">⚙️</button>
+    </div>
+  </div>
+  <div class="g-mid">
+    <div class="g-rail">
+      <button class="g-side" id="btnSpin"><span class="ic">🎡</span><span class="lbl">SPIN WHEEL</span><em id="spinTag">FREE SPIN</em></button>
+      <button class="g-side" id="btnDaily"><span class="ic">🎁</span><span class="lbl">DAILY REWARD</span><em id="dailyTag">CLAIM $300</em></button>
+    </div>
+    <div class="g-rail">
+      <button class="g-side" id="btnBonus"><span class="ic">🎬</span><span class="lbl">BONUS VIDEO</span><em id="videoTag">+$120 FREE</em></button>
+      <button class="g-side" id="btnFreeCoins"><span class="ic">🪙</span><span class="lbl">FREE COINS</span><em id="coinTag">+$75 FREE</em></button>
+    </div>
+  </div>
+  <div class="g-carinfo">
+    <span class="chip">🚗 <b id="menuCar">City Sedan</b></span>
+    <span class="chip">🏁 Missions <b id="menuDone">0/5</b></span>
+    <button class="chip chipbtn" id="btnFullMenu">⛶ FULLSCREEN</button>
+  </div>
+  <div class="g-actions">
+    <button class="mbtn g-act" id="btnMissions"><span class="ic">🎯</span><span>MISSIONS<small>5 missions: taxi, delivery, race, escape, stunt</small></span></button>
+    <button class="mbtn g-act" id="btnGarage"><span class="ic">🔧</span><span>GARAGE<small>Buy cars &amp; upgrade engine, tires, brakes</small></span></button>
+    <button class="mbtn g-act" id="btnSettings"><span class="ic">⚙️</span><span>SETTINGS<small>Graphics quality &amp; sound volumes</small></span></button>
+  </div>
+  <div class="g-bottom">
+    <button class="g-tab" id="btnRate">⭐<span>RATE US</span></button>
+    <button class="g-tab" id="btnResumeMenu">↩<span>RESUME</span></button>
+    <button class="g-tab" id="btnPrivacy">🛡<span>PRIVACY</span></button>
+    <button class="g-tab" id="btnMore">▦<span>MORE GAMES</span></button>
+    <button class="g-play" id="btnPlay">PLAY ❯❯</button>
+  </div>
+  <div class="foot">Touch: hold pedals &amp; steering buttons. Desktop: WASD / arrow keys, Space = handbrake, C = camera, H = horn, Esc = pause.<br>Progress saves on this device automatically.</div>
+</div>
+
+<!-- MISSIONS -->
+<div id="menuMissions" class="screen sub hidden">
+  <div class="subbar">
+    <button class="backbtn2" data-back>← BACK</button>
+    <div class="subbar-title">MISSIONS</div>
+  </div>
+  <div class="wrap">
+    <p class="ssub">Pick a mission, then press PLAY — it starts as soon as you drive in.</p>
+    <div id="missionList"></div>
+  </div>
+</div>
+
+<!-- GARAGE -->
+<div id="menuGarage" class="screen sub hidden">
+  <div class="subbar">
+    <button class="backbtn2" data-back>← BACK</button>
+    <div class="subbar-title">GARAGE</div>
+  </div>
+  <div class="wrap">
+    <p class="ssub">Cash: <b class="reward" id="garageCash">$2,500</b> · Owned cars and upgrades are saved.</p>
+    <div id="carList"></div>
+    <div class="card">
+      <h3>Upgrades — <span id="upgCarName">City Sedan</span></h3>
+      <p>Each level raises performance. Max level 3 per part.</p>
+      <div id="upgList"></div>
+    </div>
+  </div>
+</div>
+
+<!-- SETTINGS -->
+<div id="menuSettings" class="screen sub hidden">
+  <div class="subbar">
+    <button class="backbtn2" data-back>← BACK</button>
+    <div class="subbar-title">SETTINGS</div>
+  </div>
+  <div class="wrap">
+    <p class="ssub">Saved automatically on this device.</p>
+    <div class="card">
+      <div class="setrow"><label>Graphics quality</label>
+        <div class="seg" id="gfxSeg"><button data-gfx="low">Low</button><button data-gfx="med">Medium</button><button data-gfx="high">High</button><button data-gfx="ultra">Ultra</button></div>
+        <p style="margin-top:6px;">Low = fastest. High / Ultra = sharper + shadows + longer view distance. Small phones stay on Low for stability.</p>
+      </div>
+      <div class="setrow"><label>Performance mode</label>
+        <div class="seg" id="perfSeg"><button data-perf="performance">Performance</button><button data-perf="balanced">Balanced</button><button data-perf="quality">Quality</button></div>
+      </div>
+      <div class="setrow"><label>Resolution scale</label><input type="range" id="setRenderScale" min="50" max="100"></div>
+      <div class="setrow"><label>Music volume</label><input type="range" id="volMusic" min="0" max="100"></div>
+      <div class="setrow"><label>Engine volume</label><input type="range" id="volEngine" min="0" max="100"></div>
+      <div class="setrow"><label>Environment volume (wind / city ambience)</label><input type="range" id="volEnv" min="0" max="100"></div>
+      <div class="setrow"><label>Effects volume (horn, success)</label><input type="range" id="volFx" min="0" max="100"></div>
+    </div>
+    <div class="card">
+      <h3>Season</h3>
+      <div class="setrow"><label>Season</label>
+        <div class="seg" id="seasonSeg"><button data-season="normal">Normal</button><button data-season="winter">Winter</button></div>
+        <p style="margin-top:6px;">Normal = day/night cycle + rain showers (wet roads). Winter = day/night + rain + snowfall, snow on the ground and roads, cold blue light. The day/night cycle runs in both seasons.</p>
+      </div>
+    </div>
+    <div class="card">
+      <h3>Camera</h3>
+      <div class="setrow"><label>Chase camera distance</label><input type="range" id="setCamDist" min="80" max="130"></div>
+      <div class="setrow"><label>Chase camera height</label><input type="range" id="setCamHeight" min="70" max="140"></div>
+      <div class="setrow"><label>Camera smoothing</label><input type="range" id="setCamSmooth" min="40" max="160"></div>
+      <div class="setrow"><label>Camera shake at high speed</label>
+        <div class="seg" id="setCamShake"><button data-shake="0">Off</button><button data-shake="1">On</button></div>
+      </div>
+    </div>
+    <div class="card">
+      <h3>Controls</h3>
+      <div class="setrow"><label>Steering control</label>
+        <div class="seg" id="steerSeg"><button data-steer="wheel">Steering wheel</button><button data-steer="arrows">Arrow buttons</button></div>
+        <p style="margin-top:6px;">Ek waqt mein sirf EK control ON hota hai. Steering wheel ON ho to screen par wheel dikhta hai aur arrow buttons chhup jate hain; Arrow buttons ON hon to arrows dikhte hain aur wheel chhup jata hai. Dono kabhi ek saath nahi chalte.</p>
+      </div>
+      <div class="setrow"><label>Steering sensitivity</label><input type="range" id="setSteerSens" min="50" max="150"></div>
+      <div class="setrow"><label>Touch button size</label><input type="range" id="setBtnSize" min="80" max="120"></div>
+    </div>
+    <div class="card">
+      <h3>Reset progress</h3>
+      <p>Deletes cash, cars, upgrades and mission records, back to $2,500 and the City Sedan.</p>
+      <button class="dangerbtn" id="btnReset" style="margin-top:10px;">Reset all progress</button>
+    </div>
+  </div>
+</div>
+
+<!-- GAME -->
+<div id="game" class="hidden"></div>
+<div id="hud" class="hidden">
+  <div class="hudtop">
+    <div style="display:flex;flex-direction:column;gap:6px;">
+      <div class="hudbox" id="cashBox">💰 <b id="hudCash">$2,500</b><div id="lvlBox">LEVEL 1</div></div>
+    </div>
+    <div class="hudbox hidden" id="missionBox"></div>
+    <div style="display:flex;gap:8px;">
+      <button class="iconbtn" id="btnCamTop" title="Camera">📷</button>
+      <button class="iconbtn" id="btnPause" title="Pause">⏸️</button>
+      <button class="iconbtn" id="btnFullHud" title="Fullscreen">⛶</button>
+    </div>
+  </div>
+  <div id="minimapWrap"><canvas id="minimap" width="236" height="236"></canvas></div>
+  <div id="mapHint">🗺 TAP = POORA MAP</div>
+  <div id="banner" class="hidden"><div class="big" id="bannerBig"></div><div class="small" id="bannerSmall"></div></div>
+  <div id="navArrow" class="hidden"><span id="navArrowIn">➤</span></div>
+  <div id="speedo"><div id="speedVal">0</div><div class="unit">KM/H</div><div id="gearBox">GEAR N · ⛽ 82%</div><div id="camMode">CHASE CAM</div></div>
+  <div class="sidebtns">
+    <button class="tbtn med" id="btnHorn">📯<small>HORN</small></button>
+    <button class="tbtn med" id="btnHand">✋<small style="font-size:8px;letter-spacing:.4px;">HANDBRAKE</small></button>
+  </div>
+  <div class="ctl left" id="arrowsCtl">
+    <button class="tbtn big" id="btnLeft">◀</button>
+    <button class="tbtn big" id="btnRight">▶</button>
+  </div>
+  <div class="ctl right">
+    <button class="tbtn big brk" id="btnBrake">▼<small>BRAKE</small></button>
+    <button class="tbtn big gas" id="btnGas">▲<small>GAS</small></button>
+  </div>
+  <div id="wheelCtl" class="hidden"><div id="wheelRot"><svg viewBox="0 0 120 120" width="100%" height="100%" aria-hidden="true"><circle cx="60" cy="60" r="53" fill="rgba(10,15,26,.94)"/><circle cx="60" cy="60" r="53" fill="none" stroke="#d7dde6" stroke-width="6"/><circle cx="60" cy="60" r="45" fill="none" stroke="rgba(255,255,255,.20)" stroke-width="1.5"/><path d="M60 60 L17 76 M60 60 L103 76 M60 60 L60 103" stroke="#d7dde6" stroke-width="6" stroke-linecap="round" fill="none"/><circle cx="60" cy="7.5" r="4" fill="#f5b942"/><circle cx="60" cy="60" r="17" fill="#161d2b" stroke="#f5b942" stroke-width="2.5"/><text x="60" y="66" text-anchor="middle" font-family="Arial" font-weight="900" font-size="14" fill="#f5b942">CD</text></svg></div><div class="wcap">STEERING</div></div>
+  <div id="kbdHint">WASD / Arrows drive · Space handbrake · C camera · H horn · M map · Esc pause</div>
+</div>
+<div id="toast" class="hidden"></div>
+<!-- Rotate gate REMOVED: PLAY now goes straight into the game (portrait or
+     landscape). The old full-screen rotate prompt trapped players inside app
+     webviews — its buttons never advanced the game on a Galaxy A06. -->
+
+<!-- PAUSE -->
+<div id="pauseMenu" class="overlay hidden">
+  <div class="panel">
+    <h2>⏸ Paused</h2>
+    <p id="pauseInfo">Game paused.</p>
+    <div class="menu">
+      <button class="mbtn primary" id="btnResume"><span class="ic">▶️</span><span>RESUME</span></button>
+      <button class="mbtn" id="btnPauseMap"><span class="ic">🗺</span><span>CITY MAP<small>Poora sheher · gate · aap ki car · target</small></span></button>
+      <button class="mbtn" id="btnPauseCam"><span class="ic">📷</span><span>SWITCH CAMERA<small>Chase · Close · Cockpit</small></span></button>
+      <button class="mbtn" id="btnPauseSettings"><span class="ic">⚙️</span><span>SETTINGS<small>Graphics, camera, controls, sound</small></span></button>
+      <button class="mbtn" id="btnRestartMission"><span class="ic">🔄</span><span>RESTART MISSION</span></button>
+      <button class="mbtn" id="btnQuit"><span class="ic">🏠</span><span>QUIT TO MENU</span></button>
+    </div>
+  </div>
+</div>
+
+<!-- FULL CITY MAP -->
+<div id="bigMapMenu" class="overlay hidden">
+  <div class="panel">
+    <div class="mapbar">
+      <button class="backbtn2" id="btnMapBack">← BACK</button>
+      <div class="subbar-title">🗺 CITY MAP</div>
+    </div>
+    <canvas id="bigMap" width="620" height="948"></canvas>
+    <div id="bigMapInfo"></div>
+    <div class="maplegend"><span>🔵 Aap ki car</span><span>🔴 Target</span><span>🚪 Gate</span><span>🔧 Garage</span><span>⛽ Gas</span><span>⛰ Summit</span><span>🏖 Beach</span></div>
+    <div class="menu">
+      <button class="mbtn primary" id="btnMapClose"><span class="ic">▶️</span><span>DRIVE — MAP BAND KARO</span></button>
+    </div>
+  </div>
+</div>
+
+<!-- RESULT -->
+<div id="resultMenu" class="overlay hidden">
+  <div class="panel">
+    <h2 id="resTitle">Mission Complete!</h2>
+    <p id="resText"></p>
+    <div class="amt" id="resAmt"></div>
+    <div class="menu">
+      <button class="mbtn primary" id="btnResNext"><span class="ic">▶️</span><span>CONTINUE DRIVING</span></button>
+      <button class="mbtn" id="btnResRetry"><span class="ic">🔄</span><span>PLAY AGAIN</span></button>
+      <button class="mbtn" id="btnResMenu"><span class="ic">🏠</span><span>MAIN MENU</span></button>
+    </div>
+  </div>
+</div>
+
+<!-- CONFIRM -->
+<div id="confirmMenu" class="overlay hidden">
+  <div class="panel">
+    <h2 id="cfTitle">Confirm</h2>
+    <p id="cfText"></p>
+    <div class="menu">
+      <button class="mbtn primary" id="cfYes"><span class="ic">✅</span><span>YES</span></button>
+      <button class="mbtn" id="cfNo"><span class="ic">✖️</span><span>CANCEL</span></button>
+    </div>
+  </div>
+</div>
+
+<!-- MENU PANEL (rewards / rate / privacy / more games / exit) -->
+<div id="menuPanel" class="overlay hidden">
+  <div class="panel">
+    <h2 id="mpTitle">Panel</h2>
+    <div id="mpBody"></div>
+    <div class="menu" id="mpActions"></div>
+    <div class="menu">
+      <button class="mbtn" id="mpClose"><span class="ic">✖️</span><span>CLOSE</span></button>
+    </div>
+  </div>
+</div>
+
+<!-- SPIN WHEEL -->
+<div id="spinPanel" class="overlay hidden">
+  <div class="panel">
+    <h2>🎡 Spin Wheel</h2>
+    <p>Wheel ghumao, cash jeeto! Har 3 ghante mein ek FREE spin milta hai.</p>
+    <div class="wheelwrap">
+      <div class="wheelptr">▼</div>
+      <div id="spinWheel"></div>
+      <div id="spinLabels"></div>
+      <div class="wheelhub">SPIN</div>
+    </div>
+    <div class="amt" id="spinResult"></div>
+    <div class="menu">
+      <button class="mbtn primary" id="btnDoSpin"><span class="ic">🎡</span><span>SPIN</span></button>
+      <button class="mbtn" id="spinClose"><span class="ic">✖️</span><span>CLOSE</span></button>
+    </div>
+  </div>
+</div>
+
+<!-- EXIT / BYE -->
+<div id="byeScreen" class="overlay hidden">
+  <div class="panel">
+    <div class="logo"><div class="top">CITY DRIVE</div><h1>MISSION <span>X</span></h1></div>
+    <h2 style="margin-top:10px;">Shukriya! 👋</h2>
+    <p>Aap ka progress is device par save ho gaya hai. Ab aap ye page band kar sakte hain — ya wapas khelna ho to neeche dabayein.</p>
+    <div class="menu">
+      <button class="mbtn primary" id="btnBackFromBye"><span class="ic">▶️</span><span>WAPAS MENU</span></button>
+    </div>
+  </div>
+</div>
+
+<script>
+/* Staged boot loader — the ONLY job of this tiny inline script is to fetch
+   the two heavy files one at a time with visible, honest progress:
+     stage 1: assets/three.min.js  (3D engine, ~670 KB)
+     stage 2: assets/game.js       (game code, ~172 KB — boots itself and
+                                    shows the main menu before building 3D)
+   Why split? As one 879 KB document, nothing — not even this splash —
+   painted on a low-end phone webview until the whole file arrived and
+   parsed, which on slow mobile data looked like a dead blank screen.
+   Now this page is ~37 KB: the splash paints instantly, and every failure
+   below ends in a message + retry on this screen, never silence. */
+(function(){
+  var fill=document.getElementById("loadFill"), txt=document.getElementById("loadTxt");
+  var rb=document.getElementById("btnBootRetry"), sp=document.querySelector("#splash .spin");
+  var started=Date.now(), stageCap=8, stageFloor=8;
+  function stamp(){ window.__bootProgressAt=Date.now(); }
+  function setBar(p){ if(fill) fill.style.width=p+"%"; }
+  function fail(msg){
+    stamp();
+    if(txt){ txt.textContent=msg; txt.style.color="#fca5a5"; txt.style.fontSize="14px"; txt.style.maxWidth="86vw"; }
+    if(sp) sp.style.display="none";
+    if(rb) rb.classList.remove("hidden");
+  }
+  function loadOne(src, label, fromPct, toPct, next){
+    stageFloor=fromPct; stageCap=toPct; setBar(fromPct); stamp();
+    if(txt) txt.textContent=label;
+    var s=document.createElement("script");
+    s.src=src; s.async=false;
+    var done=false;
+    s.onload=function(){ if(done) return; done=true; stamp(); setBar(toPct); next(); };
+    s.onerror=function(){ if(done) return; done=true; fail("Game file load nahi ho saka ("+src+"). Internet check karke neeche TAP TO RETRY dabayein."); };
+    document.body.appendChild(s);
+  }
+  // While a stage downloads, creep the bar toward its cap and report the
+  // elapsed seconds — on a slow connection the player can SEE it is alive.
+  var tick=setInterval(function(){
+    if(window.__gameBooted){ clearInterval(tick); return; }
+    var cur=fill?parseFloat(fill.style.width)||0:0;
+    if(cur<stageCap) setBar(Math.min(stageCap, cur+0.7));
+    if(txt && !txt.getAttribute("data-stalled")){
+      var secs=Math.round((Date.now()-started)/1000);
+      if(secs>=6) txt.textContent="Load ho raha hai… ("+secs+"s) — slow internet par 1–2 minute lag sakte hain, intezaar karein.";
+    }
+  }, 1000);
+  loadOne("assets/three.min.js","3D engine load ho raha hai… (1/2)", 8, 45, function(){
+    loadOne("assets/game.js","Game code load ho raha hai… (2/2)", 45, 85, function(){
+      stamp(); setBar(100);
+      if(txt) txt.textContent="Menu khul raha hai…";
+      // game.js boots itself the moment it executes (and hides this
+      // splash). If it somehow ran without booting, say so — not silence.
+      setTimeout(function(){
+        if(!window.__gameBooted) fail("Game code load ho gaya lekin start nahi hua is phone par. Neeche TAP TO RETRY dabayein — phir bhi na chale to game ko Chrome mein kholein.");
+      }, 6000);
+    });
+  });
+})();
+</script>
+</body>
+</html>
